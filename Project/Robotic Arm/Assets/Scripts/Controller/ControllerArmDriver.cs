@@ -16,6 +16,12 @@ namespace VRRoboticArm.Controller
         public Hand hand = Hand.Right;
         public Transform controller;
 
+        [Tooltip("Space the controller motion is measured in. Empty = the controller's parent (Camera Offset of the XR Origin), " +
+                 "so moving or turning the XR Origin does not move the arm.")]
+        public Transform trackingSpace;
+        [Tooltip("Turn off the XR Origin's move, turn, teleport and climb providers: the user stays in place.")]
+        public bool disableLocomotion = true;
+
         [Range(0.1f, 2f)] public float motionScale = 1f;
         [Range(1f, 40f)] public float smoothing = 15f;
         [Range(0f, 0.01f)] public float deadZone = 0.002f;
@@ -46,8 +52,8 @@ namespace VRRoboticArm.Controller
 
         bool anchored;
         bool rotationModeApplied;
-        Vector3 controllerAnchorPos;
-        Quaternion controllerAnchorRot;
+        Vector3 controllerAnchorPos;      // in tracking space
+        Quaternion controllerAnchorRot;   // in tracking space
         Vector3 targetAnchorPos;
         Quaternion targetAnchorRot;
         Vector3 filteredControllerPos;
@@ -82,7 +88,38 @@ namespace VRRoboticArm.Controller
             follower.followTarget = true;
 
             if (controller == null) controller = FindOrCreateController();
+            if (trackingSpace == null && controller != null) trackingSpace = controller.parent;
+            if (disableLocomotion) DisableLocomotion();
         }
+
+        /// <summary>
+        /// Disables the XR Origin's locomotion (move, turn, teleport, climb) so the user cannot drift away
+        /// from the robot. Found by type name so this script does not depend on XR Interaction Toolkit types.
+        /// </summary>
+        void DisableLocomotion()
+        {
+            Transform rig = controller != null ? controller.root : null;
+            if (rig == null) return;
+            foreach (var behaviour in rig.GetComponentsInChildren<MonoBehaviour>(true))
+            {
+                if (behaviour == null) continue;
+                string n = behaviour.GetType().Name;
+                if (n.EndsWith("MoveProvider") || n.EndsWith("TurnProvider") ||
+                    n == "TeleportationProvider" || n == "ClimbProvider")
+                    behaviour.enabled = false;
+            }
+        }
+
+        /// <summary>Controller position in the tracking space (or world if there is none).</summary>
+        Vector3 ControllerLocalPosition() =>
+            trackingSpace != null ? trackingSpace.InverseTransformPoint(controller.position) : controller.position;
+
+        /// <summary>Controller rotation in the tracking space (or world if there is none).</summary>
+        Quaternion ControllerLocalRotation() =>
+            trackingSpace != null ? Quaternion.Inverse(trackingSpace.rotation) * controller.rotation : controller.rotation;
+
+        /// <summary>Converts a direction measured in the tracking space to the world, without scaling.</summary>
+        Vector3 SpaceToWorld(Vector3 v) => trackingSpace != null ? trackingSpace.rotation * v : v;
 
         void OnEnable()
         {
@@ -165,12 +202,14 @@ namespace VRRoboticArm.Controller
 
             IsDriving = true;
 
-            Vector3 raw = controller.position;
+            // Measured in the tracking space: moving or turning the XR Origin does not move the arm,
+            // only the hand moving relative to the user's play area does.
+            Vector3 raw = ControllerLocalPosition();
             float dist = (raw - filteredControllerPos).magnitude;
             if (dist > deadZone)
                 filteredControllerPos = Vector3.MoveTowards(filteredControllerPos, raw, dist - deadZone);
 
-            Vector3 desired = targetAnchorPos + (filteredControllerPos - controllerAnchorPos) * motionScale;
+            Vector3 desired = targetAnchorPos + SpaceToWorld(filteredControllerPos - controllerAnchorPos) * motionScale;
             desired = ClampToWorkspace(desired);
 
             float k = 1f - Mathf.Exp(-smoothing * Time.deltaTime);
@@ -179,15 +218,17 @@ namespace VRRoboticArm.Controller
 
             if (followControllerRotation)
             {
-                Quaternion delta = controller.rotation * Quaternion.Inverse(controllerAnchorRot);
+                Quaternion localDelta = ControllerLocalRotation() * Quaternion.Inverse(controllerAnchorRot);
+                Quaternion spaceRot = trackingSpace != null ? trackingSpace.rotation : Quaternion.identity;
+                Quaternion delta = spaceRot * localDelta * Quaternion.Inverse(spaceRot);
                 target.rotation = Quaternion.Slerp(target.rotation, delta * targetAnchorRot, k);
             }
         }
 
         void Anchor()
         {
-            controllerAnchorPos = filteredControllerPos = controller.position;
-            controllerAnchorRot = controller.rotation;
+            controllerAnchorPos = filteredControllerPos = ControllerLocalPosition();
+            controllerAnchorRot = ControllerLocalRotation();
             targetAnchorPos = smoothedTargetPos = target.position;
             targetAnchorRot = target.rotation;
             anchored = true;
