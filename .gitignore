@@ -79,3 +79,6 @@ crashlytics-build.properties
 **/Obj/
 **/Logs/
 **/UserSettings/
+# Code editor files
+.vscode/
+*.slnx
