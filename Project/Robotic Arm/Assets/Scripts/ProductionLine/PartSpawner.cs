@@ -29,6 +29,26 @@ namespace VRRoboticArm.ProductionLine
         public bool spawning = true;
 
         readonly List<GameObject> alive = new List<GameObject>();
+
+        static PhysicsMaterial partMaterial;
+
+        /// <summary>Grippy, non-bouncy material: parts do not slide on the belt or bounce in the bins.</summary>
+        public static PhysicsMaterial PartMaterial
+        {
+            get
+            {
+                if (partMaterial == null)
+                    partMaterial = new PhysicsMaterial("Part")
+                    {
+                        dynamicFriction = 0.8f,
+                        staticFriction = 0.9f,
+                        bounciness = 0f,
+                        frictionCombine = PhysicsMaterialCombine.Maximum,
+                        bounceCombine = PhysicsMaterialCombine.Minimum,
+                    };
+                return partMaterial;
+            }
+        }
         float timer;
 
         void Update()
@@ -66,6 +86,12 @@ namespace VRRoboticArm.ProductionLine
             rb.mass = partMass;
             rb.interpolation = RigidbodyInterpolation.Interpolate;
             rb.collisionDetectionMode = CollisionDetectionMode.ContinuousDynamic;
+            // Slow depenetration: a part squeezed against the belt is pushed out gently instead of
+            // being shot through it.
+            rb.maxDepenetrationVelocity = 0.5f;
+            rb.angularDamping = 0.5f;
+            foreach (var col in part.GetComponentsInChildren<Collider>())
+                col.sharedMaterial = PartMaterial;
 
             var info = part.GetComponent<ProductionPart>();
             if (info == null) info = part.AddComponent<ProductionPart>();

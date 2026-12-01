@@ -9,8 +9,8 @@ namespace VRRoboticArm.Robot
     [RequireComponent(typeof(GripperController))]
     public class GripperGraspAssist : MonoBehaviour
     {
-        public float grabRadius = 0.025f;
-        public float grabWindow = 0.5f;
+        public float grabRadius = 0.03f;
+        public float grabWindow = 1f;
         public float maxMass = 1f;
         public float toolOffset = 0.06f;
         public float releaseNoCollisionTime = 0.25f;

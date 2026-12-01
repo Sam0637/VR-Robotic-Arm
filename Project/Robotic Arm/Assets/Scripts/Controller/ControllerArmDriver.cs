@@ -32,6 +32,21 @@ namespace VRRoboticArm.Controller
         public float minReach = 0.08f;
         public float minHeight = 0.015f;
 
+        [Header("Gripper orientation with the thumbstick")]
+        [Tooltip("Thumbstick left/right turns the gripper around its axis, up/down tilts it. Click the thumbstick to reset.")]
+        public bool thumbstickOrientation = true;
+        public float rollSpeed = 120f;   // degrees per second
+        public float tiltSpeed = 60f;    // degrees per second
+        [Range(0f, 0.9f)] public float stickDeadZone = 0.25f;
+
+        [Header("Collisions")]
+        [Tooltip("The tool point stays this far (m) above the conveyor, the bins and the floor, " +
+                 "so the gripper and the held part cannot be pushed through them.")]
+        public float surfaceClearance = 0.012f;
+
+        [Header("Feedback")]
+        public bool haptics = true;
+
         [Range(0.1f, 1f)] public float closeThreshold = 0.6f;
         [Range(0f, 0.9f)] public float openThreshold = 0.4f;
 
@@ -43,12 +58,19 @@ namespace VRRoboticArm.Controller
         ArmIKFollower follower;
         RobotArmController arm;
         GripperController gripper;
+        GripperGraspAssist grasp;
         Transform target;
+        Component hapticPlayer;
+        System.Reflection.MethodInfo hapticMethod;
+        readonly RaycastHit[] surfaceHits = new RaycastHit[16];
+        readonly System.Collections.Generic.List<Collider> heldColliders = new System.Collections.Generic.List<Collider>();
 
         InputAction triggerAction;
         InputAction gripAction;
         InputAction recenterAction;
         InputAction trackedAction;
+        InputAction stickAction;
+        InputAction resetOrientationAction;
 
         bool anchored;
         bool rotationModeApplied;
@@ -66,6 +88,7 @@ namespace VRRoboticArm.Controller
             follower = GetComponent<ArmIKFollower>();
             arm = GetComponent<RobotArmController>();
             gripper = GetComponent<GripperController>();
+            grasp = GetComponent<GripperGraspAssist>();
 
             target = new GameObject("Controller IK Target").transform;
             follower.target = target;
@@ -90,6 +113,40 @@ namespace VRRoboticArm.Controller
             if (controller == null) controller = FindOrCreateController();
             if (trackingSpace == null && controller != null) trackingSpace = controller.parent;
             if (disableLocomotion) DisableLocomotion();
+            FindHaptics();
+            if (grasp != null)
+            {
+                grasp.Grasped += _ => Pulse(0.6f, 0.08f);
+                grasp.Released += _ => Pulse(0.3f, 0.05f);
+            }
+        }
+
+        /// <summary>
+        /// Finds the XR Interaction Toolkit "HapticImpulsePlayer" of the controller by name,
+        /// so this script does not depend on XR Interaction Toolkit types.
+        /// </summary>
+        void FindHaptics()
+        {
+            if (!haptics || controller == null) return;
+            Transform root = controller.root;
+            foreach (var c in root.GetComponentsInChildren<MonoBehaviour>(true))
+            {
+                if (c == null || c.GetType().Name != "HapticImpulsePlayer") continue;
+                // The player of the driving hand: on the controller or one of its children.
+                if (!c.transform.IsChildOf(controller) && !controller.IsChildOf(c.transform)) continue;
+                var m = c.GetType().GetMethod("SendHapticImpulse", new[] { typeof(float), typeof(float) });
+                if (m == null) continue;
+                hapticPlayer = c;
+                hapticMethod = m;
+                return;
+            }
+        }
+
+        void Pulse(float amplitude, float duration)
+        {
+            if (!haptics || hapticMethod == null || hapticPlayer == null) return;
+            try { hapticMethod.Invoke(hapticPlayer, new object[] { amplitude, duration }); }
+            catch (System.Exception) { hapticMethod = null; }
         }
 
         /// <summary>
@@ -108,6 +165,9 @@ namespace VRRoboticArm.Controller
                     n == "TeleportationProvider" || n == "ClimbProvider")
                     behaviour.enabled = false;
             }
+            // The thumbstick now turns the gripper: hide the teleport ray it would also show.
+            foreach (var t in rig.GetComponentsInChildren<Transform>(true))
+                if (t.name.Contains("Teleport Interactor")) t.gameObject.SetActive(false);
         }
 
         /// <summary>Controller position in the tracking space (or world if there is none).</summary>
@@ -127,6 +187,8 @@ namespace VRRoboticArm.Controller
             gripAction?.Enable();
             recenterAction?.Enable();
             trackedAction?.Enable();
+            stickAction?.Enable();
+            resetOrientationAction?.Enable();
         }
 
         void OnDisable()
@@ -135,6 +197,8 @@ namespace VRRoboticArm.Controller
             gripAction?.Disable();
             recenterAction?.Disable();
             trackedAction?.Disable();
+            stickAction?.Disable();
+            resetOrientationAction?.Disable();
             IsDriving = false;
             anchored = false;
         }
@@ -145,11 +209,14 @@ namespace VRRoboticArm.Controller
             gripAction?.Dispose();
             recenterAction?.Dispose();
             trackedAction?.Dispose();
+            stickAction?.Dispose();
+            resetOrientationAction?.Dispose();
         }
 
         void Update()
         {
             ApplyRotationMode();
+            UpdateOrientationFromStick();
             UpdateGripper();
             UpdateArmTarget();
         }
@@ -168,6 +235,28 @@ namespace VRRoboticArm.Controller
                 target.rotation = Quaternion.LookRotation(Vector3.down, arm.BaseLink.forward);
             }
             anchored = false;
+        }
+
+        /// <summary>Thumbstick: left/right = wrist roll, up/down = tilt. Thumbstick click = back to vertical.</summary>
+        void UpdateOrientationFromStick()
+        {
+            if (!thumbstickOrientation || followControllerRotation) return;
+
+            if (resetOrientationAction.WasPressedThisFrame())
+            {
+                follower.tiltDegrees = 0f;
+                follower.wristRollDegrees = 0f;
+                return;
+            }
+
+            Vector2 stick = stickAction.ReadValue<Vector2>();
+            float x = Mathf.Abs(stick.x) > stickDeadZone ? stick.x : 0f;
+            float y = Mathf.Abs(stick.y) > stickDeadZone ? stick.y : 0f;
+            if (x == 0f && y == 0f) return;
+
+            follower.controlWristRoll = true;
+            follower.wristRollDegrees = Mathf.Clamp(follower.wristRollDegrees + x * rollSpeed * Time.deltaTime, -147f, 147f);
+            follower.tiltDegrees = Mathf.Clamp(follower.tiltDegrees + y * tiltSpeed * Time.deltaTime, -60f, 60f);
         }
 
         void UpdateGripper()
@@ -211,6 +300,7 @@ namespace VRRoboticArm.Controller
 
             Vector3 desired = targetAnchorPos + SpaceToWorld(filteredControllerPos - controllerAnchorPos) * motionScale;
             desired = ClampToWorkspace(desired);
+            desired = KeepAboveSurfaces(desired);
 
             float k = 1f - Mathf.Exp(-smoothing * Time.deltaTime);
             smoothedTargetPos = Vector3.Lerp(smoothedTargetPos, desired, k);
@@ -250,6 +340,44 @@ namespace VRRoboticArm.Controller
             return b.TransformPoint(local);
         }
 
+        /// <summary>
+        /// Lifts the target so the tool point (and the part it holds) stays above the conveyor, the bins
+        /// and the floor. Only fixed or kinematic objects count: loose parts can still be grabbed.
+        /// </summary>
+        Vector3 KeepAboveSurfaces(Vector3 p)
+        {
+            float clearance = surfaceClearance;
+            Rigidbody held = grasp != null ? grasp.Held : null;
+            if (held != null)
+            {
+                // Distance from the tool point down to the bottom of the held part.
+                float toolY = CurrentToolPoint().y;
+                held.GetComponentsInChildren(heldColliders);
+                foreach (var c in heldColliders)
+                    if (c != null && !c.isTrigger)
+                        clearance = Mathf.Max(clearance, toolY - c.bounds.min.y + 0.004f);
+            }
+
+            const float above = 0.3f;
+            Vector3 origin = p + Vector3.up * above;
+            int n = Physics.SphereCastNonAlloc(origin, 0.012f, Vector3.down, surfaceHits, above + 0.2f,
+                ~0, QueryTriggerInteraction.Ignore);
+
+            float surfaceY = float.NegativeInfinity;
+            for (int i = 0; i < n; i++)
+            {
+                var hit = surfaceHits[i];
+                if (hit.distance <= 0f || hit.collider == null) continue;
+                if (hit.collider.GetComponentInParent<ArticulationBody>() != null) continue; // the robot itself
+                var rb = hit.collider.attachedRigidbody;
+                if (rb != null && (!rb.isKinematic || rb == held)) continue;              // loose or held parts
+                surfaceY = Mathf.Max(surfaceY, hit.point.y);
+            }
+
+            if (p.y < surfaceY + clearance) p.y = surfaceY + clearance;
+            return p;
+        }
+
         Vector3 CurrentToolPoint()
         {
             var q = new double[NiryoOneKinematics.JointCount];
@@ -273,6 +401,15 @@ namespace VRRoboticArm.Controller
             recenterAction.AddBinding("<Keyboard>/r");
 
             trackedAction = new InputAction("Is Tracked", InputActionType.Value, $"<XRController>{h}/isTracked");
+
+            stickAction = new InputAction("Gripper Orientation", InputActionType.Value, $"<XRController>{h}/{{Primary2DAxis}}",
+                expectedControlType: "Vector2");
+            stickAction.AddCompositeBinding("2DVector")
+                .With("Up", "<Keyboard>/i").With("Down", "<Keyboard>/k")
+                .With("Left", "<Keyboard>/j").With("Right", "<Keyboard>/l");
+
+            resetOrientationAction = new InputAction("Reset Orientation", InputActionType.Button, $"<XRController>{h}/{{Primary2DAxisClick}}");
+            resetOrientationAction.AddBinding("<Keyboard>/o");
         }
 
         Transform FindOrCreateController()

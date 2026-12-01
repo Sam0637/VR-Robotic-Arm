@@ -7946,7 +7946,7 @@ MonoBehaviour:
   speed: 3
   stiffness: 10000
   damping: 100
-  forceLimit: 1000
+  forceLimit: 40
 --- !u!114 &965995563
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -8020,8 +8020,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 8e6251df5c2f49eab1c7feaccb1389ae, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::VRRoboticArm.Robot.GripperGraspAssist
-  grabRadius: 0.025
-  grabWindow: 0.5
+  grabRadius: 0.03
+  grabWindow: 1
   maxMass: 1
   toolOffset: 0.06
   releaseNoCollisionTime: 0.25

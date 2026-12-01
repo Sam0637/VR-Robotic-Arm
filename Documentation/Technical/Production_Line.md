@@ -40,3 +40,13 @@ All positions are given in the robot frame (metres from the robot base: x in fro
 - On start, the XR Origin is placed on the floor, 0.7 m in front of the robot, facing it (Place User In Front Of Conveyor, User Distance).
 - The XR Interaction Simulator is disabled automatically in headset builds (it stays active in the editor).
 - Objects built at runtime use the URP Lit material in Assets/Resources/ProductionLineBase.mat, because the default material of CreatePrimitive is not included in Android builds (objects appeared purple).
+
+## Physics
+
+- Physics runs at 90 steps per second (Fixed Timestep 0.0111) with 10 solver iterations, so the small parts do not go through the belt.
+- Parts use a grippy, non-bouncy material and a low depenetration speed (0.5 m/s): a part squeezed against the belt is pushed out gently instead of being shot through it.
+- The gripper force is limited to 40 N, and the arm target is kept above the belt, the bins and the floor (Surface Clearance in ControllerArmDriver).
+
+## Ambient music
+
+AmbientMusic.cs generates calm background music in code (no audio file), added by the builder (Ambient Music, Music Volume). X on the left controller or M turns it on and off.

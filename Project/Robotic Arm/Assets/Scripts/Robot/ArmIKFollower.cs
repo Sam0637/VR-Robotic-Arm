@@ -41,6 +41,18 @@ namespace VRRoboticArm.Robot
         [Range(1, 50)]
         public int iterationsPerStep = 10;
 
+        [Header("Gripper orientation (PointDown mode)")]
+        [Range(-60f, 60f)]
+        [Tooltip("Tilt of the gripper from vertical, in degrees. Positive = the fingers point away from the robot.")]
+        public float tiltDegrees = 0f;
+
+        [Tooltip("Set the wrist roll (joint 6) directly instead of letting the IK choose it.")]
+        public bool controlWristRoll = true;
+
+        [Range(-147f, 147f)]
+        [Tooltip("Wrist roll (joint 6) in degrees: turns the gripper around its own axis.")]
+        public float wristRollDegrees = 0f;
+
         [Tooltip("Log a warning if the kinematic model does not match the simulated robot.")]
         public bool runSelfCheck = true;
 
@@ -90,7 +102,12 @@ namespace VRRoboticArm.Robot
             double[] approach = null;
             if (orientationMode == OrientationMode.PointDown)
             {
-                SetRos(approachRos, arm.BaseLink.InverseTransformDirection(Vector3.down));
+                // Straight down, tilted towards (or away from) the robot along the base-to-target direction.
+                Vector3 radial = new Vector3(local.x, 0f, local.z);
+                radial = radial.sqrMagnitude > 1e-6f ? radial.normalized : Vector3.forward;
+                float t = tiltDegrees * Mathf.Deg2Rad;
+                Vector3 dir = Vector3.down * Mathf.Cos(t) + radial * Mathf.Sin(t);
+                SetRos(approachRos, dir);
                 approach = approachRos;
             }
             else if (orientationMode == OrientationMode.MatchTargetForward)
@@ -99,8 +116,18 @@ namespace VRRoboticArm.Robot
                 approach = approachRos;
             }
 
+            // Joint 6 turns the gripper around its own axis: it does not change the approach direction,
+            // so it can be set freely. The IK then corrects the small position change it causes.
+            if (controlWristRoll)
+                q[5] = Mathf.Clamp(wristRollDegrees * Mathf.Deg2Rad,
+                    (float)NiryoOneKinematics.LowerLimits[5], (float)NiryoOneKinematics.UpperLimits[5]);
+
             LastPositionError = (float)NiryoOneKinematics.SolveIK(
                 q, targetRos, approach, toolOffset, orientationWeight, iterationsPerStep);
+
+            if (controlWristRoll)
+                q[5] = Mathf.Clamp(wristRollDegrees * Mathf.Deg2Rad,
+                    (float)NiryoOneKinematics.LowerLimits[5], (float)NiryoOneKinematics.UpperLimits[5]);
             arm.SetJointTargetsRadians(q);
         }
 
