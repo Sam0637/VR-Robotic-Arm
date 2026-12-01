@@ -50,3 +50,9 @@ All positions are given in the robot frame (metres from the robot base: x in fro
 ## Ambient music
 
 AmbientMusic.cs generates calm background music in code (no audio file), added by the builder (Ambient Music, Music Volume). X on the left controller or M turns it on and off.
+
+## Sound effects
+
+- RobotMotorSound.cs: motor and gear noise generated in code, louder and higher when the joints turn faster, silent when the arm is still.
+- ProductionSounds.cs: chime when a part is counted in the right bin, buzz in the wrong bin or when a part is missed.
+- Both are added by the builder (Sound Effects, Motor Volume).

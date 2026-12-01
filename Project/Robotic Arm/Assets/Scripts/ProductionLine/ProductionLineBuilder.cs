@@ -54,6 +54,11 @@ namespace VRRoboticArm.ProductionLine
         public bool ambientMusic = true;
         [Range(0f, 1f)] public float musicVolume = 0.4f;
 
+        [Header("Sound effects")]
+        [Tooltip("Motor and gear noise when the arm moves, chime/buzz when a part lands in a bin.")]
+        public bool soundEffects = true;
+        [Range(0f, 1f)] public float motorVolume = 0.35f;
+
         static readonly Color Steel = new Color(0.55f, 0.57f, 0.6f);
         static readonly Color DarkSteel = new Color(0.25f, 0.26f, 0.28f);
         static readonly Color Belt = new Color(0.08f, 0.08f, 0.09f);
@@ -129,6 +134,25 @@ namespace VRRoboticArm.ProductionLine
             BuildConveyor(score);
             BuildBins(score);
             if (createFactoryHall) BuildHall();
+
+            if (soundEffects)
+            {
+                var arm = robotBase.GetComponentInParent<VRRoboticArm.Robot.RobotArmController>();
+                if (arm != null && arm.GetComponentInChildren<VRRoboticArm.Robot.RobotMotorSound>() == null)
+                {
+                    var motor = new GameObject("Motor Sound");
+                    motor.transform.SetParent(arm.transform, false);
+                    motor.AddComponent<AudioSource>();
+                    var sound = motor.AddComponent<VRRoboticArm.Robot.RobotMotorSound>();
+                    sound.arm = arm;
+                    sound.volume = motorVolume;
+                }
+            }
+            else
+            {
+                foreach (var bin in root.GetComponentsInChildren<SortingBin>(true)) bin.playSounds = false;
+                foreach (var zone in root.GetComponentsInChildren<MissedPartZone>(true)) zone.playSounds = false;
+            }
 
             if (ambientMusic)
             {

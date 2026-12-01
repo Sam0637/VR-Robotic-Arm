@@ -10,6 +10,7 @@ namespace VRRoboticArm.ProductionLine
     public class MissedPartZone : MonoBehaviour
     {
         public ProductionScore score;
+        public bool playSounds = true;
 
         void Awake() => GetComponent<Collider>().isTrigger = true;
 
@@ -19,6 +20,7 @@ namespace VRRoboticArm.ProductionLine
             if (part == null || part.Counted) return;
             part.Counted = true;
             if (score != null) score.ReportMissed();
+            if (playSounds) ProductionSounds.PlayWrong(transform.position);
             Destroy(part.gameObject);
         }
     }

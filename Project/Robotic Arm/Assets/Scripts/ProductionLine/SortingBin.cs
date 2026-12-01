@@ -19,6 +19,9 @@ namespace VRRoboticArm.ProductionLine
         [Tooltip("Counted parts are removed after this delay (s).")]
         public float removeDelay = 1.5f;
 
+        [Tooltip("Chime in the right bin, buzz in the wrong one.")]
+        public bool playSounds = true;
+
         readonly Dictionary<ProductionPart, float> timers = new Dictionary<ProductionPart, float>();
 
         void Awake() => GetComponent<Collider>().isTrigger = true;
@@ -38,7 +41,13 @@ namespace VRRoboticArm.ProductionLine
 
             part.Counted = true;
             timers.Remove(part);
-            if (score != null) score.Report(part.color == acceptedColor);
+            bool correct = part.color == acceptedColor;
+            if (score != null) score.Report(correct);
+            if (playSounds)
+            {
+                if (correct) ProductionSounds.PlayCorrect(transform.position);
+                else ProductionSounds.PlayWrong(transform.position);
+            }
             Destroy(part.gameObject, removeDelay);
         }
 
