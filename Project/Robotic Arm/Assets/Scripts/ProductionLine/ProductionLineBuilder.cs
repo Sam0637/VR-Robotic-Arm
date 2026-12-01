@@ -12,12 +12,21 @@ namespace VRRoboticArm.ProductionLine
     /// z = up, in metres from the robot base), so the line always sits within the arm's reach.
     /// The layout is previewed in the Scene view (yellow boxes) when this object is selected.
     /// </summary>
+    [DefaultExecutionOrder(-30000)] // Awake before the XR Interaction Simulator (-29991)
     public class ProductionLineBuilder : MonoBehaviour
     {
         [Tooltip("The robot's base_link (the object with the ArticulationBody). Empty = found automatically.")]
         public Transform robotBase;
 
         public bool buildOnStart = true;
+
+        [Header("Headset")]
+        [Tooltip("Put the XR Origin on the floor, in front of the conveyor, facing the robot.")]
+        public bool placeUserInFrontOfConveyor = true;
+        [Tooltip("Distance (m) from the robot base to where the user stands.")]
+        public float userDistance = 0.7f;
+        [Tooltip("The XR Interaction Simulator is for testing on the PC only: disable it in headset builds.")]
+        public bool disableXRSimulatorInBuilds = true;
 
         [Header("Pedestal (robot and conveyor stand on it)")]
         [Tooltip("Off for mixed reality: the real table carries the robot and the conveyor.")]
@@ -48,6 +57,45 @@ namespace VRRoboticArm.ProductionLine
         static readonly Color SafetyYellow = new Color(0.95f, 0.75f, 0.05f);
 
         Transform root;
+
+        void Awake()
+        {
+            if (disableXRSimulatorInBuilds && !Application.isEditor)
+            {
+                var simulator = GameObject.Find("XR Interaction Simulator");
+                if (simulator != null) simulator.SetActive(false);
+            }
+
+            if (placeUserInFrontOfConveyor)
+            {
+                if (robotBase == null) robotBase = FindBase();
+                var rig = GameObject.Find("XR Origin (XR Rig)");
+                if (robotBase != null && rig != null)
+                {
+                    // Feet on the floor, in front of the conveyor, looking at the robot.
+                    Vector3 front = P(userDistance, 0f, 0f);
+                    rig.transform.SetPositionAndRotation(
+                        new Vector3(front.x, robotBase.position.y - tableHeight, front.z),
+                        robotBase.rotation * Quaternion.LookRotation(Vector3.back));
+                    SetFloorTracking(rig);
+                }
+            }
+        }
+
+        /// <summary>Asks the XR Origin to track from the floor, so the user's real height is used.</summary>
+        static void SetFloorTracking(GameObject rig)
+        {
+            // Found by name so this script does not depend on the XR Core Utilities assembly.
+            foreach (var c in rig.GetComponents<MonoBehaviour>())
+            {
+                if (c == null || c.GetType().Name != "XROrigin") continue;
+                var prop = c.GetType().GetProperty("RequestedTrackingOriginMode");
+                if (prop == null || !prop.PropertyType.IsEnum) return;
+                try { prop.SetValue(c, System.Enum.Parse(prop.PropertyType, "Floor")); }
+                catch (System.ArgumentException) { }
+                return;
+            }
+        }
 
         void Start()
         {
@@ -275,10 +323,19 @@ namespace VRRoboticArm.ProductionLine
             return t;
         }
 
-        static void Paint(GameObject go, Color color)
+        static Material baseMaterial;
+
+        /// <summary>
+        /// Colours an object created at runtime. Uses the URP Lit material in Resources: the default
+        /// material of CreatePrimitive is not included in player builds and shows up pink/purple.
+        /// </summary>
+        public static void Paint(GameObject go, Color color)
         {
             var r = go.GetComponent<Renderer>();
-            if (r != null) r.material.color = color;
+            if (r == null) return;
+            if (baseMaterial == null) baseMaterial = Resources.Load<Material>("ProductionLineBase");
+            if (baseMaterial != null) r.sharedMaterial = baseMaterial;
+            r.material.color = color;
         }
 
         /// <summary>
