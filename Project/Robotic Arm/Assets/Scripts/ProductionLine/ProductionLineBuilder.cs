@@ -55,9 +55,9 @@ namespace VRRoboticArm.ProductionLine
         [Range(0f, 1f)] public float musicVolume = 0.4f;
 
         [Header("Sound effects")]
-        [Tooltip("Motor and gear noise when the arm moves, chime/buzz when a part lands in a bin.")]
+        [Tooltip("Soft motor hum when the arm moves, chime/buzz when a part lands in a bin.")]
         public bool soundEffects = true;
-        [Range(0f, 1f)] public float motorVolume = 0.35f;
+        [Range(0f, 1f)] public float motorVolume = 0.2f;
 
         static readonly Color Steel = new Color(0.55f, 0.57f, 0.6f);
         static readonly Color DarkSteel = new Color(0.25f, 0.26f, 0.28f);
