@@ -82,3 +82,5 @@ crashlytics-build.properties
 # Code editor files
 .vscode/
 *.slnx
+# Office temporary lock files
+~$*
