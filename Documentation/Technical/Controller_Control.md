@@ -31,7 +31,7 @@ Follow Controller Rotation: off by default, the gripper points down.
 Hold Grip To Move: the arm only moves while the side button is held.
 Max Reach, Min Reach, Min Radius, Min Height: workspace limits, measured on the wrist from the shoulder, so the elbow always stays bent and the arm never reaches over its own base.
 
-Stability (ArmIKFollower): Posture Weight pulls the arm towards a comfortable posture (elbow bent, arm facing the target), more strongly when it is far from the target, so it cannot stay stuck stretched out, turned the wrong way or at a singularity. Limit To Joint Speed stops the solution from jumping to another configuration.
+Stability (ArmIKFollower): Posture Weight gives a very light pull towards a comfortable posture (elbow bent, arm facing the target). If the arm stays more than Stuck Distance from the target for Stuck Delay seconds, Stuck Posture Weight pulls it firmly back until it reaches the target again, so it cannot stay stuck stretched out, turned the wrong way or at a singularity. Limit To Joint Speed stops the solution from jumping to another configuration.
 Close Threshold and Open Threshold: trigger values that close and open the gripper.
 Thumbstick Orientation, Roll Speed, Tilt Speed: gripper orientation with the thumbstick.
 Surface Clearance: the gripper and the part it holds stay this far above the conveyor, the bins and the floor, so they cannot go through them.

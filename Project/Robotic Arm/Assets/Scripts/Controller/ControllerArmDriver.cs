@@ -29,10 +29,10 @@ namespace VRRoboticArm.Controller
         public bool holdGripToMove = false;
 
         [Tooltip("Limits on the wrist position (m from the shoulder): the elbow always stays bent.")]
-        public float maxReach = 0.36f;
-        public float minReach = 0.15f;
+        public float maxReach = 0.39f;
+        public float minReach = 0.10f;
         [Tooltip("The wrist stays at least this far (m) from the vertical axis of the base (singularity).")]
-        public float minRadius = 0.10f;
+        public float minRadius = 0.06f;
         public float minHeight = 0.015f;
 
         [Header("Gripper orientation with the thumbstick")]

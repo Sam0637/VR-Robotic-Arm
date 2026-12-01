@@ -116,10 +116,7 @@ namespace VRRoboticArm.Robot
             {
                 Error(q, targetPosition, targetApproach, toolOffset, orientationWeight, e);
                 double pn = Math.Sqrt(e[0] * e[0] + e[1] * e[1] + e[2] * e[2]);
-                // Far from the target (stuck or lost): the posture pull gets stronger to bring the arm
-                // back to a comfortable configuration first.
-                double mu = postureWeight * (0.3 + 8.0 * Math.Min(1.0, pn / 0.1));
-                double mu2 = mu * mu;
+                double mu2 = postureWeight * postureWeight;
                 if (pn > maxPositionError)
                     for (int r = 0; r < 3; r++) e[r] *= maxPositionError / pn;
 

@@ -29,8 +29,7 @@ namespace VRRoboticArm.Robot
         [Header("Drives")]
         public float stiffness = 10000f;
         public float damping = 100f;
-        [Tooltip("Kept low: a strong grip squeezes the parts and shoots them through the conveyor.")]
-        public float forceLimit = 40f;
+        public float forceLimit = 1000f;
 
         ArticulationBody left;
         ArticulationBody right;

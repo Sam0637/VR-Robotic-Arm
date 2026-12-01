@@ -56,7 +56,13 @@ namespace VRRoboticArm.Robot
         [Header("Stability")]
         [Tooltip("Pulls the arm towards a comfortable posture (elbow bent, arm facing the target) " +
                  "so it never gets stuck stretched out, folded backwards or at a singularity. 0 = off.")]
-        [Range(0f, 0.3f)] public float postureWeight = 0.08f;
+        [Range(0f, 0.3f)] public float postureWeight = 0.02f;
+
+        [Tooltip("Stronger posture pull used only while the arm is stuck (far from the target for a while).")]
+        [Range(0f, 1f)] public float stuckPostureWeight = 0.4f;
+        [Tooltip("Distance (m) to the target above which the arm counts as stuck, after Stuck Delay seconds.")]
+        public float stuckDistance = 0.03f;
+        public float stuckDelay = 0.6f;
 
         [Tooltip("The IK solution cannot move faster than the robot joints, so it never jumps to another configuration.")]
         public bool limitToJointSpeed = true;
@@ -76,6 +82,8 @@ namespace VRRoboticArm.Robot
         static readonly double[] PreferredPosture = { 0, -0.5, -0.45, 0, -0.6, 0 };
         static readonly double[] PostureJointWeights = { 1, 0.3, 1, 1, 0.3, 0 };
         readonly double[] preferred = new double[NiryoOneKinematics.JointCount];
+        float stuckTimer;
+        bool recovering;
         float selfCheckTime = -1f;
 
         void Start()
@@ -136,8 +144,16 @@ namespace VRRoboticArm.Robot
                 (float)NiryoOneKinematics.LowerLimits[0] + 0.05f, (float)NiryoOneKinematics.UpperLimits[0] - 0.05f);
             preferred[5] = q[5];
 
+            // Normally a very light pull (the arm moves freely). If the arm stays far from the target,
+            // it is stuck: pull it firmly back to the comfortable posture until it reaches the target again.
+            if (LastPositionError > stuckDistance) stuckTimer += Time.fixedDeltaTime;
+            else stuckTimer = 0f;
+            if (stuckTimer > stuckDelay) recovering = true;
+            if (recovering && LastPositionError < 0.01f) recovering = false;
+            float weight = recovering ? stuckPostureWeight : postureWeight;
+
             LastPositionError = (float)NiryoOneKinematics.SolveIK(
-                q, targetRos, approach, toolOffset, preferred, PostureJointWeights, postureWeight,
+                q, targetRos, approach, toolOffset, preferred, PostureJointWeights, weight,
                 orientationWeight, iterationsPerStep, 0.05, 0.2);
 
             if (limitToJointSpeed)

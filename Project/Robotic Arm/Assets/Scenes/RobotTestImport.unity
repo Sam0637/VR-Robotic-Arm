@@ -7946,7 +7946,7 @@ MonoBehaviour:
   speed: 3
   stiffness: 10000
   damping: 100
-  forceLimit: 40
+  forceLimit: 1000
 --- !u!114 &965995563
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -8003,8 +8003,8 @@ MonoBehaviour:
   deadZone: 0.002
   followControllerRotation: 0
   holdGripToMove: 0
-  maxReach: 0.36
-  minReach: 0.15
+  maxReach: 0.39
+  minReach: 0.1
   minHeight: 0.015
   closeThreshold: 0.6
   openThreshold: 0.4
