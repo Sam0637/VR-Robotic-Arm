@@ -84,3 +84,5 @@ crashlytics-build.properties
 *.slnx
 # Office temporary lock files
 ~$*
+# Unity build debug output
+*_BurstDebugInformation_DoNotShip/

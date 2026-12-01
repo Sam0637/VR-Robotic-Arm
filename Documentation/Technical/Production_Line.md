@@ -34,3 +34,9 @@ All positions are given in the robot frame (metres from the robot base: x in fro
 - Mixed reality: **Create Pedestal** and **Create Factory Hall** are off, so only the robot, the conveyor, the bins, the parts and the score board are virtual; the real room and table are seen through passthrough. Tick them again for a fully virtual (VR) version.
 - Part size is 3 cm because the Niryo gripper opening is small; picking itself (attaching the part to the gripper) is a separate task.
 - Not yet run inside Unity: the scripts compile against the Unity API signatures, but sizes, speed and friction may need tuning.
+
+## Headset
+
+- On start, the XR Origin is placed on the floor, 0.7 m in front of the robot, facing it (Place User In Front Of Conveyor, User Distance).
+- The XR Interaction Simulator is disabled automatically in headset builds (it stays active in the editor).
+- Objects built at runtime use the URP Lit material in Assets/Resources/ProductionLineBase.mat, because the default material of CreatePrimitive is not included in Android builds (objects appeared purple).
