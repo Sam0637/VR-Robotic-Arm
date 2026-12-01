@@ -83,6 +83,86 @@ namespace VRRoboticArm.Robot
         public static double SolveIK(double[] q, double[] targetPosition, double[] targetApproach,
                                      double toolOffset, double orientationWeight = 0.3,
                                      int iterations = 10, double damping = 0.05, double maxStepRad = 0.2)
+            => SolveIK(q, targetPosition, targetApproach, toolOffset, null, null, 0.0,
+                       orientationWeight, iterations, damping, maxStepRad);
+
+        /// <summary>
+        /// Same as above, with a "comfortable posture": each joint is gently pulled towards
+        /// <paramref name="preferred"/> (weighted by <paramref name="preferredWeights"/> and
+        /// <paramref name="postureWeight"/>). This keeps the elbow bent and the arm on the side of the
+        /// target, so it never gets stuck stretched out, folded backwards or at a singularity.
+        /// Solved in joint space: dq = (J^T J + lambda^2 I + mu^2 W)^-1 (J^T e + mu^2 W (q_pref - q)).
+        /// </summary>
+        public static double SolveIK(double[] q, double[] targetPosition, double[] targetApproach,
+                                     double toolOffset, double[] preferred, double[] preferredWeights,
+                                     double postureWeight, double orientationWeight,
+                                     int iterations, double damping, double maxStepRad)
+        {
+            if (preferred == null || preferredWeights == null || postureWeight <= 0)
+                return SolveIKCore(q, targetPosition, targetApproach, toolOffset, orientationWeight,
+                                   iterations, damping, maxStepRad);
+
+            int m = targetApproach == null ? 3 : 6;
+            var e = new double[m];
+            var ePlus = new double[m];
+            var jac = new double[m, JointCount];
+            var qPlus = new double[JointCount];
+            var a = new double[JointCount, JointCount];
+            var b = new double[JointCount];
+            const double h = 1e-5;
+            const double maxPositionError = 0.05; // m: a far target pulls gently, never violently
+
+            for (int it = 0; it < iterations; it++)
+            {
+                Error(q, targetPosition, targetApproach, toolOffset, orientationWeight, e);
+                double pn = Math.Sqrt(e[0] * e[0] + e[1] * e[1] + e[2] * e[2]);
+                // Far from the target (stuck or lost): the posture pull gets stronger to bring the arm
+                // back to a comfortable configuration first.
+                double mu = postureWeight * (0.3 + 8.0 * Math.Min(1.0, pn / 0.1));
+                double mu2 = mu * mu;
+                if (pn > maxPositionError)
+                    for (int r = 0; r < 3; r++) e[r] *= maxPositionError / pn;
+
+                for (int k = 0; k < JointCount; k++)
+                {
+                    Array.Copy(q, qPlus, JointCount);
+                    qPlus[k] += h;
+                    Error(qPlus, targetPosition, targetApproach, toolOffset, orientationWeight, ePlus);
+                    if (pn > maxPositionError)
+                        for (int r = 0; r < 3; r++) ePlus[r] *= maxPositionError / pn;
+                    for (int r = 0; r < m; r++) jac[r, k] = (e[r] - ePlus[r]) / h;
+                }
+
+                for (int i = 0; i < JointCount; i++)
+                {
+                    double s = 0;
+                    for (int r = 0; r < m; r++) s += jac[r, i] * e[r];
+                    b[i] = s + mu2 * preferredWeights[i] * (preferred[i] - q[i]);
+                    for (int j = 0; j < JointCount; j++)
+                    {
+                        double t = 0;
+                        for (int r = 0; r < m; r++) t += jac[r, i] * jac[r, j];
+                        if (i == j) t += damping * damping + mu2 * preferredWeights[i];
+                        a[i, j] = t;
+                    }
+                }
+                double[] dq = SolveLinear(a, b);
+                if (dq == null) break;
+
+                double maxAbs = 0;
+                for (int k = 0; k < JointCount; k++) maxAbs = Math.Max(maxAbs, Math.Abs(dq[k]));
+                double scale = maxAbs > maxStepRad ? maxStepRad / maxAbs : 1.0;
+                for (int k = 0; k < JointCount; k++)
+                    q[k] = Clamp(q[k] + dq[k] * scale, LowerLimits[k], UpperLimits[k]);
+            }
+
+            Error(q, targetPosition, null, toolOffset, 0, e);
+            return Math.Sqrt(e[0] * e[0] + e[1] * e[1] + e[2] * e[2]);
+        }
+
+        static double SolveIKCore(double[] q, double[] targetPosition, double[] targetApproach,
+                                  double toolOffset, double orientationWeight,
+                                  int iterations, double damping, double maxStepRad)
         {
             int m = targetApproach == null ? 3 : 6;
             var e = new double[m];
@@ -145,10 +225,29 @@ namespace VRRoboticArm.Robot
             e[2] = tp[2] - p[2];
             if (ta != null && e.Length >= 6)
             {
-                // Rotation needed to turn the current approach axis onto the target one: a x ta.
-                e[3] = w * (a[1] * ta[2] - a[2] * ta[1]);
-                e[4] = w * (a[2] * ta[0] - a[0] * ta[2]);
-                e[5] = w * (a[0] * ta[1] - a[1] * ta[0]);
+                // Rotation (axis * angle) that turns the current approach axis onto the target one.
+                // Axis-angle instead of the plain cross product: the cross product is zero when the gripper
+                // points exactly the wrong way, and the solver would stay stuck there.
+                double cx = a[1] * ta[2] - a[2] * ta[1];
+                double cy = a[2] * ta[0] - a[0] * ta[2];
+                double cz = a[0] * ta[1] - a[1] * ta[0];
+                double s = Math.Sqrt(cx * cx + cy * cy + cz * cz);
+                double c = a[0] * ta[0] + a[1] * ta[1] + a[2] * ta[2];
+                double angle = Math.Atan2(s, c);
+                if (s < 1e-6)
+                {
+                    if (c > 0) { cx = cy = cz = 0; s = 1; }
+                    else
+                    {
+                        // Opposite directions: turn around any axis perpendicular to a.
+                        cx = -a[1]; cy = a[0]; cz = 0;
+                        if (Math.Abs(a[2]) > 0.9) { cx = 0; cy = -a[2]; cz = a[1]; }
+                        s = Math.Sqrt(cx * cx + cy * cy + cz * cz);
+                    }
+                }
+                e[3] = w * angle * cx / s;
+                e[4] = w * angle * cy / s;
+                e[5] = w * angle * cz / s;
             }
         }
 

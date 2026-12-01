@@ -28,8 +28,11 @@ namespace VRRoboticArm.Controller
         public bool followControllerRotation = false;
         public bool holdGripToMove = false;
 
-        public float maxReach = 0.40f;
-        public float minReach = 0.08f;
+        [Tooltip("Limits on the wrist position (m from the shoulder): the elbow always stays bent.")]
+        public float maxReach = 0.36f;
+        public float minReach = 0.15f;
+        [Tooltip("The wrist stays at least this far (m) from the vertical axis of the base (singularity).")]
+        public float minRadius = 0.10f;
         public float minHeight = 0.015f;
 
         [Header("Gripper orientation with the thumbstick")]
@@ -54,6 +57,7 @@ namespace VRRoboticArm.Controller
         public bool IsDriving { get; private set; }
 
         static readonly Vector3 ShoulderLocal = new Vector3(0f, 0.183f, 0f);
+        const float WristToTool = 0.108f; // joint 5 to the tool point, along the gripper (from the URDF)
 
         ArmIKFollower follower;
         RobotArmController arm;
@@ -330,11 +334,23 @@ namespace VRRoboticArm.Controller
             Vector3 local = b.InverseTransformPoint(world);
             if (local.y < minHeight) local.y = minHeight;
 
-            Vector3 fromShoulder = local - ShoulderLocal;
+            // Limits are applied to the wrist (the tool point minus the hand length along the gripper),
+            // so the arm never has to straighten fully or reach over its own base.
+            Vector3 approach = follower.ApproachLocal(local);
+            Vector3 fromShoulder = local - approach * WristToTool - ShoulderLocal;
+
+            Vector2 horizontal = new Vector2(fromShoulder.x, fromShoulder.z);
+            if (horizontal.magnitude < minRadius)
+            {
+                horizontal = horizontal.sqrMagnitude > 1e-8f ? horizontal.normalized * minRadius : new Vector2(0f, minRadius);
+                fromShoulder.x = horizontal.x;
+                fromShoulder.z = horizontal.y;
+            }
+
             float d = fromShoulder.magnitude;
             if (d > maxReach) fromShoulder *= maxReach / d;
             else if (d < minReach && d > 1e-5f) fromShoulder *= minReach / d;
-            local = ShoulderLocal + fromShoulder;
+            local = ShoulderLocal + fromShoulder + approach * WristToTool;
 
             if (local.y < minHeight) local.y = minHeight;
             return b.TransformPoint(local);

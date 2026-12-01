@@ -8003,8 +8003,8 @@ MonoBehaviour:
   deadZone: 0.002
   followControllerRotation: 0
   holdGripToMove: 0
-  maxReach: 0.4
-  minReach: 0.08
+  maxReach: 0.36
+  minReach: 0.15
   minHeight: 0.015
   closeThreshold: 0.6
   openThreshold: 0.4

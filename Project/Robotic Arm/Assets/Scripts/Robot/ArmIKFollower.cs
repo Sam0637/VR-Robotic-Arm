@@ -53,6 +53,14 @@ namespace VRRoboticArm.Robot
         [Tooltip("Wrist roll (joint 6) in degrees: turns the gripper around its own axis.")]
         public float wristRollDegrees = 0f;
 
+        [Header("Stability")]
+        [Tooltip("Pulls the arm towards a comfortable posture (elbow bent, arm facing the target) " +
+                 "so it never gets stuck stretched out, folded backwards or at a singularity. 0 = off.")]
+        [Range(0f, 0.3f)] public float postureWeight = 0.08f;
+
+        [Tooltip("The IK solution cannot move faster than the robot joints, so it never jumps to another configuration.")]
+        public bool limitToJointSpeed = true;
+
         [Tooltip("Log a warning if the kinematic model does not match the simulated robot.")]
         public bool runSelfCheck = true;
 
@@ -63,6 +71,11 @@ namespace VRRoboticArm.Robot
         readonly double[] q = new double[NiryoOneKinematics.JointCount];
         readonly double[] targetRos = new double[3];
         readonly double[] approachRos = new double[3];
+        readonly double[] previousQ = new double[NiryoOneKinematics.JointCount];
+        // Comfortable posture (radians): joint 1 is replaced by the direction of the target.
+        static readonly double[] PreferredPosture = { 0, -0.5, -0.45, 0, -0.6, 0 };
+        static readonly double[] PostureJointWeights = { 1, 0.3, 1, 1, 0.3, 0 };
+        readonly double[] preferred = new double[NiryoOneKinematics.JointCount];
         float selfCheckTime = -1f;
 
         void Start()
@@ -102,12 +115,7 @@ namespace VRRoboticArm.Robot
             double[] approach = null;
             if (orientationMode == OrientationMode.PointDown)
             {
-                // Straight down, tilted towards (or away from) the robot along the base-to-target direction.
-                Vector3 radial = new Vector3(local.x, 0f, local.z);
-                radial = radial.sqrMagnitude > 1e-6f ? radial.normalized : Vector3.forward;
-                float t = tiltDegrees * Mathf.Deg2Rad;
-                Vector3 dir = Vector3.down * Mathf.Cos(t) + radial * Mathf.Sin(t);
-                SetRos(approachRos, dir);
+                SetRos(approachRos, ApproachLocal(local));
                 approach = approachRos;
             }
             else if (orientationMode == OrientationMode.MatchTargetForward)
@@ -122,8 +130,22 @@ namespace VRRoboticArm.Robot
                 q[5] = Mathf.Clamp(wristRollDegrees * Mathf.Deg2Rad,
                     (float)NiryoOneKinematics.LowerLimits[5], (float)NiryoOneKinematics.UpperLimits[5]);
 
+            System.Array.Copy(q, previousQ, q.Length);
+            System.Array.Copy(PreferredPosture, preferred, preferred.Length);
+            preferred[0] = Mathf.Clamp(Mathf.Atan2((float)targetRos[1], (float)targetRos[0]),
+                (float)NiryoOneKinematics.LowerLimits[0] + 0.05f, (float)NiryoOneKinematics.UpperLimits[0] - 0.05f);
+            preferred[5] = q[5];
+
             LastPositionError = (float)NiryoOneKinematics.SolveIK(
-                q, targetRos, approach, toolOffset, orientationWeight, iterationsPerStep);
+                q, targetRos, approach, toolOffset, preferred, PostureJointWeights, postureWeight,
+                orientationWeight, iterationsPerStep, 0.05, 0.2);
+
+            if (limitToJointSpeed)
+            {
+                double maxDelta = arm.maxJointSpeed * Mathf.Deg2Rad * Time.fixedDeltaTime;
+                for (int i = 0; i < q.Length; i++)
+                    q[i] = previousQ[i] + System.Math.Max(-maxDelta, System.Math.Min(maxDelta, q[i] - previousQ[i]));
+            }
 
             if (controlWristRoll)
                 q[5] = Mathf.Clamp(wristRollDegrees * Mathf.Deg2Rad,
@@ -159,6 +181,19 @@ namespace VRRoboticArm.Robot
                                  "Check the robot scale or the joint directions.", this);
             else
                 Debug.Log($"[ArmIKFollower] Self-check OK (gap {gap * 1000f:F1} mm).", this);
+        }
+
+        /// <summary>
+        /// Direction the gripper should point to, in the robot base frame (Unity axes), for a target at
+        /// <paramref name="local"/>: straight down, tilted along the base-to-target direction.
+        /// </summary>
+        public Vector3 ApproachLocal(Vector3 local)
+        {
+            if (orientationMode != OrientationMode.PointDown) return Vector3.down;
+            Vector3 radial = new Vector3(local.x, 0f, local.z);
+            radial = radial.sqrMagnitude > 1e-6f ? radial.normalized : Vector3.forward;
+            float t = tiltDegrees * Mathf.Deg2Rad;
+            return Vector3.down * Mathf.Cos(t) + radial * Mathf.Sin(t);
         }
 
         Vector3 ToolPointWorld(double[] angles)
