@@ -71,8 +71,7 @@ namespace VRRoboticArm.ProductionLine
             if (info == null) info = part.AddComponent<ProductionPart>();
             info.color = color;
 
-            var renderer = part.GetComponent<Renderer>();
-            if (renderer != null) renderer.material.color = ProductionPart.ToUnityColor(color);
+            ProductionLineBuilder.Paint(part, ProductionPart.ToUnityColor(color));
             return part;
         }
     }
